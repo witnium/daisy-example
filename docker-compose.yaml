@@ -1,28 +1,28 @@
 name: daisy-example
 services:
   web:
-    image: ghcr.io/witnium/daisy-example-web@sha256:0c3f41363416d1d0bd74a922312fb2063fcf0da8065cd2cddf9f582b9e75394a
+    image: ghcr.io/witnium/daisy-example-web@sha256:639cf71eb07dc3cf8e84bc1092e5da503974a570b11f9cff344fa932b1c3cc49
     ports: ["8080"]
     depends_on: [api]
     environment: [EXAMPLE_MESSAGE, API_URL, EXAMPLE_TOKEN, FILES_PATH]
     volumes: ["files:/data"]
     restart: unless-stopped
   api:
-    image: ghcr.io/witnium/daisy-example-api@sha256:c7cbcbb3821706cc4ca8b07a0a4efcbaa6a6bdc6da1c3328ef2b83f164a7aef5
+    image: ghcr.io/witnium/daisy-example-api@sha256:f6c00438a5e1a402c19b65968ebd5ad4c43af3ae775d803451645b45ec01af0d
     ports: ["8081"]
     depends_on: [postgres]
     environment: [DATABASE_URL, EXAMPLE_TOKEN, FILES_PATH, FAULT_FILL_CAP_BYTES, FAULT_FILL_FLOOR_BYTES]
     volumes: ["files:/data"]
     restart: unless-stopped
   worker:
-    image: ghcr.io/witnium/daisy-example-worker@sha256:60a59fc7550277b499fe86898bc3e09c20d1702ca396c3089d83441048c80ba2
+    image: ghcr.io/witnium/daisy-example-worker@sha256:6e2381e0be462fd656e50beff97971c32f37c7ba50d58dd21c39f8f285167acb
     ports: ["8082"]
     depends_on: [api, postgres]
     environment: [DATABASE_URL, EXAMPLE_TOKEN, API_URL, FILES_PATH]
     volumes: ["files:/data"]
     restart: unless-stopped
   postgres:
-    image: ghcr.io/witnium/daisy-example-postgres@sha256:8337c3142178c7c60bdbeef5d2c1898e95241a85c94d55ae3349cc1db1800ffb
+    image: ghcr.io/witnium/daisy-example-postgres@sha256:a60b5c255591e0b62bf450dcfe30e19951be790fe3904a3ea1169c38f9b1c14f
     ports: ["5432"]
     environment: [POSTGRES_PASSWORD]
     volumes: ["database:/var/lib/postgresql/data"]
