@@ -98,9 +98,12 @@ the committed row, writes deterministic JSON bytes to a reserved temporary file,
 fsyncs, atomically renames to `00001.json` (and so on), fsyncs the directory, and
 records the file hash in another acknowledged transaction. A restart/retry
 reconciles the file from the committed row, including interrupted temporary writes
-or renames. Existing files with different bytes fail and remain untouched. The
-worker stops on a flow failure and reports unavailable readiness; restart it after
-the dependency is repaired to retry the pending job. No running service uses the
+or renames. Existing files with different bytes fail and remain untouched. At
+startup the worker waits up to 60 seconds for the API to report ready (an
+orchestrator often starts both together) and exits non-zero for a restart if it
+does not. After that, the worker stops on a flow failure, logs the cause (message,
+HTTP status, network code; never the token) and reports unavailable readiness;
+restart it after the dependency is repaired to retry the pending job. No running service uses the
 in-memory stand-in, and no initialization deletes or migrates existing state.
 
 All `/internal/*` API routes require `Authorization: Bearer <EXAMPLE_TOKEN>` on

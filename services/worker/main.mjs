@@ -40,6 +40,28 @@ async function processJob(store, config) {
   return apiRequest(config, '/internal/complete', { method: 'POST', body: JSON.stringify({ sequence: row.sequence }) });
 }
 
+// An orchestrator often starts the worker together with the API it depends on (Kubernetes scales both
+// back up after a checkpoint fence). An API that is not ready yet at startup is not a flow failure.
+export const API_STARTUP_WAIT_MS = 60000;
+
+export async function awaitApiAtStartup(check, { deadlineMs, now, sleep }) {
+  const deadline = now() + deadlineMs;
+  for (;;) {
+    try { await check(); return true; } catch { if (now() >= deadline) return false; }
+    await sleep(1000);
+  }
+}
+
+// Names why the flow stopped. Error messages, HTTP statuses and network codes never carry the token;
+// the check is a guard against a future message that would.
+export function flowFailure(error, token) {
+  const parts = [error instanceof Error ? error.message : 'non-error thrown'];
+  if (error?.status !== undefined) parts.push(`status ${error.status}`);
+  if (error?.cause?.code !== undefined) parts.push(`cause ${error.cause.code}`);
+  const text = parts.join(', ');
+  return containsSecret(text, token) ? 'cause withheld: it would reveal the token' : text;
+}
+
 if (import.meta.main) {
   let db;
   try {
@@ -51,10 +73,16 @@ if (import.meta.main) {
     const abort = new AbortController();
     let failed = false;
     const loop = (async () => {
+      const apiReady = () => httpReady(new URL('/health/ready', config.apiUrl), 'api');
+      if (!await awaitApiAtStartup(apiReady, { deadlineMs: API_STARTUP_WAIT_MS, now: Date.now, sleep: (ms) => delay(ms, undefined, { signal: abort.signal }).catch(() => {}) })) {
+        if (abort.signal.aborted) return;
+        console.error(`Worker gave up after ${API_STARTUP_WAIT_MS} ms waiting for the API at startup; exiting for a restart`);
+        process.exit(1);
+      }
       while (!abort.signal.aborted) {
-        try { await control.beforeWork(); await workOnce(db, config); } catch {
+        try { await control.beforeWork(); await workOnce(db, config); } catch (error) {
           failed = true;
-          console.error('Worker ledger flow failed; writes stopped');
+          console.error(`Worker ledger flow failed; writes stopped: ${flowFailure(error, config.token)}`);
           break;
         }
         await delay(1000, undefined, { signal: abort.signal }).catch(() => {});

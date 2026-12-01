@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { createApi } from '../services/api/main.mjs';
 import { files, fileBytes, fileName, verifyPrefix } from '../services/api/files.mjs';
 import { createWeb } from '../services/web/main.mjs';
-import { SYNTHETIC_LEDGER_LIMIT, workOnce } from '../services/worker/main.mjs';
+import { SYNTHETIC_LEDGER_LIMIT, awaitApiAtStartup, flowFailure, workOnce } from '../services/worker/main.mjs';
 import { writeLedger } from '../services/worker/ledger.mjs';
 import { APPLICATION_PATHS, apiRequest, applicationHandler, configuration, httpReady } from '../services/common.mjs';
 import { memoryStore } from './support/store.mjs';
@@ -293,4 +293,23 @@ test('checkpoint hold and release reject malformed inputs explicitly', async (t)
   for (const hold of [null, 'true', 1, {}]) assert.equal((await request('/internal/checkpoint', { ...metadata, hold })).status, 400);
   for (const input of [{}, { checkpointId: '' }, { checkpointId: 1 }, null]) assert.equal((await request('/internal/checkpoint/release', input)).status, 400);
   assert.equal((await request('/internal/checkpoint', { ...metadata, hold: false })).body.held, false);
+});
+
+test('worker waits for an API that starts with it, and gives up at the deadline', async () => {
+  let clock = 0, calls = 0;
+  const sleep = async (ms) => { clock += ms; };
+  const readyOnThird = async () => { calls++; if (calls < 3) throw new Error('Dependency unavailable'); };
+  assert.equal(await awaitApiAtStartup(readyOnThird, { deadlineMs: 60000, now: () => clock, sleep }), true);
+  assert.equal(calls, 3);
+  clock = 0;
+  assert.equal(await awaitApiAtStartup(async () => { throw new Error('Dependency unavailable'); }, { deadlineMs: 5000, now: () => clock, sleep }), false);
+  assert.ok(clock >= 5000 && clock <= 6000);
+});
+
+test('worker names why its flow stopped without revealing the token', () => {
+  const token = 'tok-' + randomBytes(16).toString('hex');
+  assert.equal(flowFailure(Object.assign(new Error('API request failed'), { status: 503 }), token), 'API request failed, status 503');
+  assert.equal(flowFailure(new TypeError('fetch failed', { cause: Object.assign(new Error('connect'), { code: 'ECONNREFUSED' }) }), token), 'fetch failed, cause ECONNREFUSED');
+  assert.equal(flowFailure(new Error(`echo ${token}`), token), 'cause withheld: it would reveal the token');
+  assert.equal(flowFailure('thrown string', token), 'non-error thrown');
 });
